@@ -17,6 +17,8 @@ spring:
       properties:
           hibernate:
             format_sql: true
+            # 지연 로딩 연관/컬렉션을 IN 절로 묶어 조회 (N+1 완화)
+            default_batch_fetch_size: 100
     # Batch
     batch:
       job:

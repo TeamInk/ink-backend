@@ -12,8 +12,16 @@ services:
     restart: always
     ports:
       - "8001:8080"
+    # DB(Supabase Postgres) 접속 정보는 서버의 supabase.env 에 둔다 (SPRING_DATASOURCE_URL/USERNAME/PASSWORD/DRIVER_CLASS_NAME).
+    # application-dev.yml 의 datasource 설정보다 환경 변수가 우선한다.
+    env_file:
+      - ./supabase.env
     environment:
       - SPRING_PROFILES_ACTIVE=dev
+      # Supabase Free 풀러 커넥션 한도 안에서 api/admin 이 나눠 쓴다
+      - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=3
+      # application.yml 기본값(trace)은 컬럼 값마다 로그를 남겨 느리고 개인정보가 로그에 남는다
+      - LOGGING_LEVEL_ORG_HIBERNATE_TYPE_DESCRIPTOR_SQL=warn
 #      - CLOUD_AWS_CREDENTIALS_ACCESS_KEY=$CLOUD_AWS_CREDENTIALS_ACCESS_KEY
 #      - CLOUD_AWS_CREDENTIALS_SECRET_KEY=$CLOUD_AWS_CREDENTIALS_SECRET_KEY
 #      - AWS_ACCESS_KEY=$CLOUD_AWS_CREDENTIALS_ACCESS_KEY
