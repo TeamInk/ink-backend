@@ -25,7 +25,7 @@ Spring Batch 기록상 2022-07 이후 멈춰 있던 동작이 다시 시작되�
 
 1. PR #66 이 `main` 에 병합되어 api/admin 이 저장소 설정(`supabase.env`)으로 정상 배포된 상태.
    - 참고: PR #66 병합 때 `ink-core/**` 변경 때문에 스케줄러 워크플로도 돈다. 그때 배포되는 것은 **예전 스케줄러(MySQL, 잡 실패 상태 그대로)** 다. 영향 없음.
-2. 이 브랜치에 갱신된 `main` 을 병합하고 새 PR 을 연다(충돌 예상 없음, 3절 참고).
+2. 이 브랜치에 갱신된 `main` 을 병합하고 새 PR 을 연다(충돌 예상 없음, 6절 참고).
 3. 서버 `/data/docker-images/ink/supabase.env` 가 있어야 한다(api/admin 이 이미 쓰는 파일. 스케줄러 compose 도 같은 폴더에 있다).
 
 ## 3. 순서
@@ -142,3 +142,21 @@ MySQL 로 되돌리기:
   - 실행 중 DB 연결 수 계속 2.
 - 시드 SQL 이 id 를 직접 넣어 `today_useful_expression` 시퀀스가 뒤처져 유지 잡 첫 insert 가 중복 키로 한 번 실패했다(시험 데이터 문제, 3-2 의 시퀀스 점검 항목으로 반영).
 - 검증 뒤 임시 컨테이너·네트워크·이미지를 지웠다.
+
+## 6. 병합 충돌 점검 (2026-12-15, 버려도 되는 임시 clone 에서 시뮬레이션)
+
+이 브랜치는 PR #66 브랜치(`feature/supabase-postgres`, `96eaf13`) 끝에서 갈랐다. `main`(`a388005`)은 `96eaf13` 의 조상이다.
+
+| 시나리오 | 결과 |
+| --- | --- |
+| PR #66 을 merge commit 으로 병합한 `main` 을 이 브랜치에 병합 | 충돌 없음, 파일 내용 변화 없음 |
+| PR #66 을 squash 로 병합한 `main` 을 이 브랜치에 병합 | 충돌 없음, 파일 내용 변화 없음 |
+| `feature/aws-api-migration-prep` 과 이 브랜치를 병합 | 충돌 없음 (스케줄러 쪽 파일이 겹치지 않음) |
+
+PR #66 에 이 시점 뒤로 커밋이 더 붙으면 다시 확인해야 한다.
+
+## 7. 참고: `instanceId = AUTO` 와 호스트 이름
+
+Quartz `instanceId = AUTO` 는 `InetAddress.getLocalHost()` 로 호스트 이름을 풀어 ID 를 만든다. 호스트 이름이 풀리지 않으면
+`Cannot run without an instance id` 로 기동이 실패한다. 보통의 Docker 컨테이너는 `/etc/hosts` 에 자기 이름이 있어 문제없다
+(로컬 기동·테스트에서 확인). `--network none` 으로 테스트를 돌리면 이 오류로 스케줄러 테스트 9개가 실패하므로 네트워크를 켜고 돌린다.
