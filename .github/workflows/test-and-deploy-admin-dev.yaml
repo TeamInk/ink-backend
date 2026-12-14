@@ -114,16 +114,22 @@ jobs:
       - name: SSH키 설정
         uses: webfactory/ssh-agent@v0.9.0
         with:
-          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          # 앱 서버(API+어드민, AWS Lightsail)로 옮길 때는 *_APP 시크릿/변수를 설정한다. 없으면 공용 값(SSH_HOST 등)을 쓴다.
+          # API 워크플로도 같은 *_APP 값을 쓴다. 스케줄러·Traefik 워크플로는 공용 값(홈서버)을 그대로 쓴다.
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY_APP || secrets.SSH_PRIVATE_KEY }}
 
       - name: 도커 네트워크 생성 (존재하지 않을 시)
         env:
           SHARED_NETWORK: ink_default
+          SSH_HOST: ${{ secrets.SSH_HOST_APP || secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT_APP || secrets.SSH_PORT }}
+          SSH_USERNAME: ${{ secrets.SSH_USERNAME_APP || secrets.SSH_USERNAME }}
+          PATH_TO_REMOTE: ${{ vars.PATH_TO_REMOTE_APP || vars.PATH_TO_REMOTE }}
         run: |
-          network_exists=$(ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p ${{ secrets.SSH_PORT }} ${{ secrets.SSH_USERNAME }}@${{ secrets.SSH_HOST }} "docker network ls --filter name='^${SHARED_NETWORK}$' --format '{{.Name}}'")
+          network_exists=$(ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p $SSH_PORT $SSH_USERNAME@$SSH_HOST "docker network ls --filter name='^${SHARED_NETWORK}$' --format '{{.Name}}'")
           if [ -z "$network_exists" ]; then
             echo "Network '${SHARED_NETWORK}' does not exist, creating it..."
-            ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p ${{ secrets.SSH_PORT }} ${{ secrets.SSH_USERNAME }}@${{ secrets.SSH_HOST }} "docker network create ${SHARED_NETWORK}"
+            ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p $SSH_PORT $SSH_USERNAME@$SSH_HOST "docker network create ${SHARED_NETWORK}"
           else
             echo "Network '${SHARED_NETWORK}' already exists, skipping creation."
           fi
@@ -133,15 +139,19 @@ jobs:
           DOCKER_COMPOSE_FILE: docker-compose-admin-dev.yml
           SERVICE_NAME: ink_backend_admin
           PROJECT_NAME: ink-backend-admin
+          SSH_HOST: ${{ secrets.SSH_HOST_APP || secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT_APP || secrets.SSH_PORT }}
+          SSH_USERNAME: ${{ secrets.SSH_USERNAME_APP || secrets.SSH_USERNAME }}
+          PATH_TO_REMOTE: ${{ vars.PATH_TO_REMOTE_APP || vars.PATH_TO_REMOTE }}
         run: |
           # Make a directory
-          ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p ${{ secrets.SSH_PORT }} ${{ secrets.SSH_USERNAME }}@${{ secrets.SSH_HOST }} "mkdir -p ${{ vars.PATH_TO_REMOTE }} ${{ vars.PATH_TO_REMOTE }}/letsencrypt"
+          ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p $SSH_PORT $SSH_USERNAME@$SSH_HOST "mkdir -p $PATH_TO_REMOTE $PATH_TO_REMOTE/letsencrypt"
           
           # Copy docker-compose.yml file to the remote server
-          scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -P ${{ secrets.SSH_PORT }} $DOCKER_COMPOSE_FILE ${{ secrets.SSH_USERNAME }}@${{ secrets.SSH_HOST }}:${{ vars.PATH_TO_REMOTE }}/$DOCKER_COMPOSE_FILE
+          scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -P $SSH_PORT $DOCKER_COMPOSE_FILE $SSH_USERNAME@$SSH_HOST:$PATH_TO_REMOTE/$DOCKER_COMPOSE_FILE
           
           # SSH to the remote server and deploy the Docker container using Docker Compose
-          ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p ${{ secrets.SSH_PORT }} ${{ secrets.SSH_USERNAME }}@${{ secrets.SSH_HOST }} "cd ${{ vars.PATH_TO_REMOTE }} && docker-compose -f $DOCKER_COMPOSE_FILE --project-name $PROJECT_NAME up -d --force-recreate"
+          ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p $SSH_PORT $SSH_USERNAME@$SSH_HOST "cd $PATH_TO_REMOTE && docker-compose -f $DOCKER_COMPOSE_FILE --project-name $PROJECT_NAME up -d --force-recreate"
 
       - name: 실패시 디스코드에 알림
         uses: sarisia/actions-status-discord@v1.13.0

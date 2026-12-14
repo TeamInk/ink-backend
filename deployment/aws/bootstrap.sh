@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# ink API 서버(AWS Lightsail / EC2, Ubuntu 22.04·24.04 x86_64) 초기 구성 스크립트.
+# ink 앱 서버(API + 어드민. AWS Lightsail 2GB 서울, Ubuntu 24.04 x86_64) 초기 구성 스크립트.
 #
 # 사용:
-#   - 인스턴스 생성 시 "launch script"(user-data)에 붙여 넣거나,
+#   - 인스턴스 생성 시 user-data 로 넘기거나(README 2절의 make-userdata.sh 로 감싼 파일을 쓴다. Lightsail 은
+#     launch script 를 자체 스크립트 뒤에 붙여 sh 로 돌릴 수 있어, 이 파일을 그대로 넘기면 bash 문법이 깨질 수 있다),
 #   - 생성 후 SSH 로 접속해 `sudo bash bootstrap.sh` 로 실행한다. 여러 번 실행해도 안전하다.
 #
 # 하는 일:

@@ -18,8 +18,12 @@ services:
       - ./supabase.env
     environment:
       - SPRING_PROFILES_ACTIVE=dev
-      # Supabase Free 풀러 커넥션 한도 안에서 api/admin 이 나눠 쓴다
-      - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=8
+      # Supabase Free Session pooler 의 기본 Pool Size 는 15 다. API 4 + 어드민 2 = 서버당 6,
+      # AWS 이전 중 홈서버와 함께 떠 있어도 12 로 15 안에 들고 CI Liquibase·psql 용 여유 3 이 남는다.
+      - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=4
+      # 2GB 서버에 API·어드민을 함께 올리므로 힙을 고정한다(미지정 시 호스트 RAM 의 1/4).
+      # API 512m / 어드민 256m. 근거는 deployment/aws/README.md 0절(운영 측정치).
+      - JAVA_TOOL_OPTIONS=-Xmx512m -XX:MaxMetaspaceSize=192m -XX:+ExitOnOutOfMemoryError
       # application.yml 기본값(trace)은 컬럼 값마다 로그를 남겨 느리고 개인정보가 로그에 남는다
       - LOGGING_LEVEL_ORG_HIBERNATE_TYPE_DESCRIPTOR_SQL=warn
 #      - CLOUD_AWS_CREDENTIALS_ACCESS_KEY=$CLOUD_AWS_CREDENTIALS_ACCESS_KEY

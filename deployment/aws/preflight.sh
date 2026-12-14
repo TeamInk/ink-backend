@@ -4,14 +4,15 @@
 # 새 서버 점검 스크립트. 서버에서 배포 사용자로 실행한다(읽기 전용, 아무것도 바꾸지 않는다).
 #
 #   bash preflight.sh            # 배포 전 점검: Docker, compose, 네트워크, supabase.env, Supabase 접속, 메모리
-#   bash preflight.sh --smoke    # 배포 후 점검: 컨테이너 상태와 API 응답(DNS 변경 전에도 --resolve 로 확인)
+#   bash preflight.sh --smoke    # 배포 후 점검: 컨테이너 상태와 API·어드민 응답(DNS 변경 전에도 --resolve 로 확인)
 #
 # 환경 변수: REMOTE_DIR(기본 /data/docker-images/ink), API_HOST(기본 dev.hkpark.net),
-#            TRAEFIK_CONTAINER(기본 traefik-traefik-1)
+#            ADMIN_HOST(기본 admindev.hkpark.net), TRAEFIK_CONTAINER(기본 traefik-traefik-1)
 set -uo pipefail
 
 REMOTE_DIR="${REMOTE_DIR:-/data/docker-images/ink}"
 API_HOST="${API_HOST:-dev.hkpark.net}"
+ADMIN_HOST="${ADMIN_HOST:-admindev.hkpark.net}"
 SHARED_NETWORK="${SHARED_NETWORK:-ink_default}"
 TRAEFIK_CONTAINER="${TRAEFIK_CONTAINER:-traefik-traefik-1}"
 FAIL=0
@@ -75,7 +76,7 @@ pre() {
 
 smoke() {
   echo "== 배포 후 점검"
-  for c in "$TRAEFIK_CONTAINER" ink_backend_api; do
+  for c in "$TRAEFIK_CONTAINER" ink_backend_api ink_backend_admin; do
     local st; st=$(docker inspect -f '{{.State.Status}}' "$c" 2>/dev/null) || st=missing
     [ "$st" = "running" ] && ok "$c running" || bad "$c 상태: $st"
   done
@@ -88,15 +89,31 @@ smoke() {
   code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$API_HOST:443:127.0.0.1" "https://$API_HOST/api/test")
   [ "$code" = "200" ] && ok "Traefik 경유 https://$API_HOST/api/test 200" || bad "Traefik 경유 → $code"
 
+  # 어드민: 로그인 화면으로 리다이렉트(302)하거나 200 이면 앱이 떠 있는 것이다. 5xx·404·000 이면 실패.
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:8001/)
+  case "$code" in 2??|3??|401) ok "어드민 직접 호출 / → $code" ;; *) bad "어드민 직접 호출 / → $code" ;; esac
+  code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$ADMIN_HOST:443:127.0.0.1" "https://$ADMIN_HOST/")
+  case "$code" in 2??|3??|401) ok "Traefik 경유 https://$ADMIN_HOST/ → $code" ;; *) bad "Traefik 경유 https://$ADMIN_HOST/ → $code" ;; esac
+
   if curl -s --max-time 10 --resolve "$API_HOST:443:127.0.0.1" "https://$API_HOST/api/test" -o /dev/null; then
     ok "정상 인증서로 TLS 성공(DNS 가 이 서버를 가리킨 뒤에만 기대)"
   else
     warn "정상 인증서 아님(DNS 변경 전이면 정상, 변경 후라면 Traefik 로그 확인)"
   fi
 
-  local errs
-  errs=$(docker logs --since 10m ink_backend_api 2>&1 | grep -c '\[ERROR\]' || true)
-  [ "$errs" = "0" ] && ok "최근 10분 API ERROR 로그 없음" || warn "최근 10분 API ERROR 로그 ${errs}건"
+  local errs c
+  for c in ink_backend_api ink_backend_admin; do
+    errs=$(docker logs --since 10m "$c" 2>&1 | grep -c '\[ERROR\]' || true)
+    [ "$errs" = "0" ] && ok "최근 10분 $c ERROR 로그 없음" || warn "최근 10분 $c ERROR 로그 ${errs}건"
+  done
+
+  # 2GB 서버에서 두 JVM 이 함께 도는지: 가용 메모리와 스왑 사용량
+  local avail_mb swap_used_mb
+  avail_mb=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)
+  swap_used_mb=$(awk '/SwapTotal/ {t=$2} /SwapFree/ {f=$2} END {print int((t-f)/1024)}' /proc/meminfo)
+  [ "$avail_mb" -ge 150 ] && ok "가용 메모리 ${avail_mb}MB" || warn "가용 메모리 ${avail_mb}MB (힙 크기 재검토)"
+  [ "$swap_used_mb" -le 512 ] && ok "스왑 사용 ${swap_used_mb}MB" || warn "스왑 사용 ${swap_used_mb}MB (응답 지연 가능)"
+  docker stats --no-stream --format '         {{.Name}} {{.MemUsage}}' 2>/dev/null | grep -E 'ink_backend|traefik' || true
 }
 
 case "${1:-}" in

@@ -114,16 +114,17 @@ jobs:
       - name: SSH키 설정
         uses: webfactory/ssh-agent@v0.9.0
         with:
-          # API 전용 서버로 옮길 때는 *_API 시크릿/변수를 설정한다. 없으면 공용 값(SSH_HOST 등)을 쓴다.
-          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY_API || secrets.SSH_PRIVATE_KEY }}
+          # 앱 서버(API+어드민, AWS Lightsail)로 옮길 때는 *_APP 시크릿/변수를 설정한다. 없으면 공용 값(SSH_HOST 등)을 쓴다.
+          # 어드민 워크플로도 같은 *_APP 값을 쓴다. 스케줄러·Traefik 워크플로는 공용 값(홈서버)을 그대로 쓴다.
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY_APP || secrets.SSH_PRIVATE_KEY }}
 
       - name: 도커 네트워크 생성 (존재하지 않을 시)
         env:
           SHARED_NETWORK: ink_default
-          SSH_HOST: ${{ secrets.SSH_HOST_API || secrets.SSH_HOST }}
-          SSH_PORT: ${{ secrets.SSH_PORT_API || secrets.SSH_PORT }}
-          SSH_USERNAME: ${{ secrets.SSH_USERNAME_API || secrets.SSH_USERNAME }}
-          PATH_TO_REMOTE: ${{ vars.PATH_TO_REMOTE_API || vars.PATH_TO_REMOTE }}
+          SSH_HOST: ${{ secrets.SSH_HOST_APP || secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT_APP || secrets.SSH_PORT }}
+          SSH_USERNAME: ${{ secrets.SSH_USERNAME_APP || secrets.SSH_USERNAME }}
+          PATH_TO_REMOTE: ${{ vars.PATH_TO_REMOTE_APP || vars.PATH_TO_REMOTE }}
         run: |
           network_exists=$(ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p $SSH_PORT $SSH_USERNAME@$SSH_HOST "docker network ls --filter name='^${SHARED_NETWORK}$' --format '{{.Name}}'")
           if [ -z "$network_exists" ]; then
@@ -138,10 +139,10 @@ jobs:
           DOCKER_COMPOSE_FILE: docker-compose-api-dev.yml
           SERVICE_NAME: ink_backend_api
           PROJECT_NAME: ink-backend-api
-          SSH_HOST: ${{ secrets.SSH_HOST_API || secrets.SSH_HOST }}
-          SSH_PORT: ${{ secrets.SSH_PORT_API || secrets.SSH_PORT }}
-          SSH_USERNAME: ${{ secrets.SSH_USERNAME_API || secrets.SSH_USERNAME }}
-          PATH_TO_REMOTE: ${{ vars.PATH_TO_REMOTE_API || vars.PATH_TO_REMOTE }}
+          SSH_HOST: ${{ secrets.SSH_HOST_APP || secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT_APP || secrets.SSH_PORT }}
+          SSH_USERNAME: ${{ secrets.SSH_USERNAME_APP || secrets.SSH_USERNAME }}
+          PATH_TO_REMOTE: ${{ vars.PATH_TO_REMOTE_APP || vars.PATH_TO_REMOTE }}
         run: |
           # Make a directory
           ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p $SSH_PORT $SSH_USERNAME@$SSH_HOST "mkdir -p $PATH_TO_REMOTE"
