@@ -1,7 +1,16 @@
 # ink 앱 서버(API + 어드민) AWS Lightsail 이전
 
-작성: 2026-12-14(HKP-129), 개정: 2026-12-14(HKP-134, 사용자 결정 반영).
-`HANDOFF.md` Next Steps 3번(컨테이너 이전)의 절차서다.
+작성: 2026-12-14(HKP-129), 개정: 2026-12-14(HKP-134 사용자 결정 반영, HKP-173 생성 절차 스크립트화).
+`HANDOFF.md` Next Steps 3번(컨테이너 이전)의 절차서다. `HANDOFF.md` 는 저장소에 올라가지 않으므로, 이전을 이어 가는 데 필요한 내용은 이 문서에도 둔다(바로 아래 "현재 상태").
+
+## 현재 상태 (2026-12-14): AWS 생성 보류
+
+- 사용자 결정(HKP-128): **지금은 AWS 리소스를 만들지 않는다.** 다음 서비스 단계에서 바로 이전할 수 있게 절차를 스크립트(`lightsail-create.sh`, `lightsail-destroy.sh`)로 만들어 두었다(HKP-173).
+- 조회한 실제 가격이 월 $12 와 다르면 만들지 않고 멈춘 뒤 실제 가격을 보고한다(스크립트가 끝 코드 3 으로 멈춘다).
+- IAM 사용자는 아직 없다. 이전할 때 `ink-lightsail-deployer` 를 새로 만든다(2-1절). 되돌리기(삭제) 권한을 넣을지는 **이전할 때 정할 것**.
+- 이전을 시작할 때 다시 받을 승인: ① 생성과 비용(조회한 가격 포함) ② 삭제(되돌리기 권한·실행) ③ DNS 전환 ④ GitHub `*_APP` 시크릿·변수 추가 ⑤ 브랜치 push·PR·병합.
+- 확인하지 못한 것: 서울 리전 실제 가격, 부가세, 실제 Lightsail 서버에서의 동작(user-data·스왑·systemd), Let's Encrypt 발급.
+- 이전이 끝난 뒤 정리: devpc 의 push 용 deploy key 삭제, 저장소 `remote.origin.pushurl`·`core.sshCommand` 설정 되돌리기, IAM 액세스 키 비활성화·삭제.
 
 ## 결정 사항 (2026-12-14, 사용자)
 
@@ -69,8 +78,8 @@
 
 1. PR #66 병합 → 홈서버 배포·확인 (결정 5)
 2. 이 브랜치(`feature/aws-api-migration-prep`) PR 병합 → 홈서버에 풀 4/2·힙 상한 배포·확인
-3. 사용자: devpc 에 `aws` CLI·자격증명 준비 (2-1절)
-4. 에이전트: 2-2절 명령·비용 재승인 후 Lightsail 생성
+3. 사용자: devpc 에 `aws` CLI·IAM 사용자·자격증명·SSH 키 준비 (2-1절)
+4. 에이전트: `lightsail-create.sh` 미리 보기 결과(계정, 가격)로 생성·비용 재승인 → `--apply` (2-2절)
 5. 서버 준비(3절) → Traefik 기동 → `*_APP` 설정 → API·어드민 CI 배포(4절)
 6. DNS 전환(두 도메인), 인증서 발급 확인, 홈서버 API·어드민 정지(5절)
 
@@ -87,7 +96,7 @@
    ~/.local/bin/aws --version
    ```
    (`sudo ./aws/install` 로 `/usr/local/bin/aws` 에 깔아도 된다. 에이전트가 찾을 수 있게 둘 중 하나로.)
-2. **IAM 사용자** `ink-lightsail-deployer` 를 만들고 아래 인라인 정책만 붙인다(콘솔 로그인 없음). Lightsail 은 대부분 작업에 리소스 단위 제한을 지원하지 않아 `Resource: "*"` 다.
+2. **IAM 사용자** `ink-lightsail-deployer` 를 **새로 만들고**(2026-12-14 현재 없음) 아래 인라인 정책만 붙인다(콘솔 로그인 없음). Lightsail 은 대부분 작업에 리소스 단위 제한을 지원하지 않아 `Resource: "*"` 다.
    ```json
    {
      "Version": "2012-10-17",
@@ -124,7 +133,8 @@
      ]
    }
    ```
-   - `Rollback` 묶음은 되돌리기용이다. 에이전트가 지우지 못하게 하려면 빼고, 되돌리기는 사람이 콘솔에서 한다.
+   - `Rollback` 묶음은 되돌리기(`lightsail-destroy.sh`)용이다. **넣을지는 이전할 때 정할 것**(미정). 빼면 에이전트는 지우지 못하고(`destroy --apply` 가 권한 오류로 멈춤), 되돌리기는 사람이 콘솔에서 한다.
+   - `Read` 의 `GetInstancePortStates` 는 스크립트가 방화벽을 바꾸기 전에 기존 상태를 기록하는 데 쓴다. `sts:GetCallerIdentity` 는 권한 없이 항상 허용된다.
    - Route 53, IAM, EC2, S3 권한은 주지 않는다(DNS 는 사람이 바꾼다).
    - 이전이 끝나면 액세스 키를 비활성화하거나 지운다.
 3. **자격증명 두기**: 액세스 키를 만들어 devpc 에서
@@ -132,13 +142,54 @@
    aws configure --profile ink-lightsail   # 리전 ap-northeast-2, 출력 json
    chmod 600 ~/.aws/credentials ~/.aws/config
    ```
-   **주의**: 에이전트는 다른 `HOME` 에서 실행되어 `~/.aws` 를 기본으로 보지 못한다. 에이전트에게 맡길 때 task 지시에 "`AWS_SHARED_CREDENTIALS_FILE=/home/naruhodo627/.aws/credentials`, `AWS_CONFIG_FILE=/home/naruhodo627/.aws/config`, `AWS_PROFILE=ink-lightsail` 로 실행" 을 적는다. 키 값은 task 에 적지 않는다.
+   **주의**: 에이전트는 다른 `HOME` 에서 실행되어 `~/.aws`·`~/.ssh` 를 기본으로 보지 못한다. 에이전트에게 맡길 때 task 지시에 자격증명 **파일 경로**를 적는다(키 값은 적지 않는다):
+   `AWS_SHARED_CREDENTIALS_FILE=<사용자 홈>/.aws/credentials`, `AWS_CONFIG_FILE=<사용자 홈>/.aws/config`, `AWS_PROFILE=ink-lightsail`, `SSH_PUBLIC_KEY=<사용자 홈>/.ssh/ink-lightsail.pub`, 그리고 `aws` 를 사용자 디렉터리에 깔았다면 `PATH=<사용자 홈>/.local/bin:$PATH`.
 4. **SSH 키**(서버 접속용, 둘 중 선택): devpc 의 기존 공개키를 쓰거나 전용 키를 만든다.
    ```bash
    ssh-keygen -t ed25519 -f ~/.ssh/ink-lightsail -C ink-lightsail   # 암호 설정 권장
    ```
 
-### 2-2. 생성 명령 (실행 순서, 승인 후에만)
+### 2-2. 생성 스크립트 (HKP-173)
+
+`lightsail-create.sh` 가 아래 표의 0~9번을 순서대로 한다. **기본은 미리 보기**(조회만 하고 실행할 명령을 출력, 아무것도 만들지 않음)이고, 실제 생성은 `--apply` 를 줬을 때만 한다.
+
+```bash
+# 에이전트처럼 HOME 이 다른 환경이면 경로를 함께 준다(값 대신 파일 경로)
+export AWS_SHARED_CREDENTIALS_FILE=<사용자 홈>/.aws/credentials AWS_CONFIG_FILE=<사용자 홈>/.aws/config
+export AWS_PROFILE=ink-lightsail SSH_PUBLIC_KEY=<사용자 홈>/.ssh/ink-lightsail.pub
+
+bash deployment/aws/lightsail-create.sh --offline     # aws 없이 명령 순서만(CLI 준비 전)
+bash deployment/aws/lightsail-create.sh               # 미리 보기: 계정·AZ·요금제 가격·이미지·기존 리소스 조회 + 실행할 명령
+bash deployment/aws/lightsail-create.sh --apply       # 실제 생성. 인스턴스 이름을 입력해 확인
+bash deployment/aws/lightsail-create.sh --apply --yes # 확인 입력 없이(승인 받은 뒤 에이전트가 실행)
+
+bash deployment/aws/lightsail-destroy.sh              # 되돌리기 미리 보기: 지울 대상 이름과 명령
+bash deployment/aws/lightsail-destroy.sh --apply      # 대상을 보여 주고 인스턴스 이름을 입력받은 뒤 지움(--keep-ip/--keep-instance/--keep-key)
+
+bash deployment/aws/tests/test-lightsail.sh           # 가짜 aws 로 두 스크립트 시험(AWS 호출 없음)
+```
+
+| 변수(기본값) | 뜻 |
+|---|---|
+| `AWS_REGION`(`ap-northeast-2`), `AZ`(`${AWS_REGION}a`) | 리전, 가용 영역 |
+| `INSTANCE_NAME`(`ink-app-1`), `STATIC_IP_NAME`(`ink-app-ip`), `KEY_PAIR_NAME`(`ink-lightsail-key`) | 리소스 이름 |
+| `SSH_PUBLIC_KEY`(`$HOME/.ssh/ink-lightsail.pub`) | 가져올 공개키 |
+| `BUNDLE_ID`(`small_3_0`), `BUNDLE_RAM_GB`(`2.0`), `BLUEPRINT_ID`(`ubuntu_24_04`) | 요금제, 메모리 기대값, OS 이미지 |
+| `EXPECTED_PRICE`(`12.0`) 또는 `--expected-price` | 월 기대 가격(USD). **조회 가격과 다르면 아무것도 만들지 않고 실제 가격을 출력한 뒤 끝 코드 3** |
+| `STATE_DIR`(`~/.local/state/ink-lightsail`) | 방화벽 바꾸기 전 포트 상태 JSON 기록 위치 |
+| `WAIT_TRIES`(40), `WAIT_INTERVAL`(15) | running 대기 횟수·간격(초) |
+
+동작 원칙:
+
+- 이미 있는 리소스는 덮어쓰지 않고 건너뛴다(다시 실행해도 안전). 일부만 만들어진 상태에서 다시 실행하면 남은 단계만 한다.
+- 예상과 다른 기존 상태면 손대지 않고 멈춘다(끝 코드 5): 같은 이름 인스턴스의 요금제·이미지·AZ 가 다를 때, 고정 IP 가 다른 인스턴스에 붙어 있을 때.
+- 조회가 `NotFound` 가 아닌 오류(권한 없음 등)로 실패하면 "없음"으로 치지 않고 멈춘다.
+- 방화벽을 바꾸기 전에 `get-instance-port-states` 결과를 `STATE_DIR/ports-before-<인스턴스>-<시각>.json` 에 남긴다. 이미 22·80·443 만 열려 있으면 바꾸지 않는다.
+- 되돌리기는 고정 IP 분리 → 반납 → 인스턴스 삭제 → 키 삭제 순서. 다른 인스턴스에 붙은 고정 IP 는 건드리지 않는다. 확인 입력을 건너뛰는 옵션은 일부러 두지 않았다.
+- 끝 코드: 0 정상, 1 오류, 2 사용법, 3 가격·요금제·이미지·AZ 불일치, 4 확인 입력 거절, 5 기존 리소스가 예상과 다름.
+- 시험(2026-12-14, HKP-173): `bash -n`, `shellcheck`(koalaman/shellcheck-alpine:stable 컨테이너) 통과. `tests/test-lightsail.sh` 45개 항목 통과(미리 보기, 정상 생성, 가격 불일치, 확인 거절, 재실행, 일부만 있음, 설정 다른 인스턴스, 다른 인스턴스의 IP, 조회 권한 오류, 되돌리기 미리 보기·거절·부분·재실행). **실제 AWS 로는 돌려 보지 않았다.**
+
+### 2-3. 생성 명령 (스크립트가 하는 일, 손으로 할 때 참고)
 
 공통 환경:
 ```bash
@@ -168,7 +219,7 @@ NAME=ink-app-1 IPNAME=ink-app-ip KEYNAME=ink-lightsail-key AZ=ap-northeast-2a
 - 자동 스냅샷 애드온은 켜지 않는다(추가 비용, 서버가 무상태라 필요 없음).
 - (참고, 채택 안 함) 콘솔로 만들 때도 값은 같다: 서울, Linux/Unix, OS Only Ubuntu 24.04, 2GB, launch script 에 `/tmp/ink-userdata.sh` 내용, 고정 IP 붙이기, Networking 에서 22·80·443.
 
-### 2-3. 비용 (2026-12-14 확인)
+### 2-4. 비용 (2026-12-14 확인)
 
 | 항목 | 월 비용 | 출처 |
 |---|---|---|
@@ -179,7 +230,7 @@ NAME=ink-app-1 IPNAME=ink-app-ip KEYNAME=ink-lightsail-key AZ=ap-northeast-2a
 | Supabase | $0(Free 유지) | - |
 | Route 53 | 변동 없음(기존 호스팅 영역) | - |
 
-- 요금 페이지는 리전별 가격을 따로 적지 않는다. **서울 가격은 페이지에서 직접 확인하지 못했다**. 생성 전 2-2의 0번 `get-bundles` 출력 `price` 로 확인한다.
+- 요금 페이지는 리전별 가격을 따로 적지 않는다. **서울 가격은 페이지에서 직접 확인하지 못했다**. 생성 전 `lightsail-create.sh` 미리 보기의 요금제 가격(2-3의 0번 `get-bundles` 의 `price`)으로 확인한다.
 - 한국 계정이면 부가세 10% 가 붙는다(확인 못 함, 계정 청구 설정에 따름).
 
 ## 3. 서버 준비 (SSH)
@@ -250,7 +301,7 @@ API·어드민은 CI 로 배포한다:
    ```
 3. GitHub `*_APP` 시크릿·변수를 지운다(배포가 다시 홈서버로 간다).
 4. 홈서버 Traefik 은 기존 `acme.json` 을 그대로 갖고 있어 인증서 문제가 없다.
-5. AWS 리소스는 2-2절 되돌리기 명령으로 지운다(필요할 때).
+5. AWS 리소스는 `lightsail-destroy.sh`(2-2절)로 지운다(필요할 때, 삭제 승인 후).
 
 DB 는 양쪽 모두 Supabase 라 데이터 손실은 없다.
 
@@ -311,5 +362,9 @@ AWS 에 아무것도 만들지 않고, devpc 에서 "새 서버"를 흉내 낸 �
 | `bootstrap.sh` | 새 Ubuntu 서버 초기 구성(스왑, Docker, `docker-compose` 호환 명령, 배포 디렉터리, 네트워크). 멱등 |
 | `make-userdata.sh` | `bootstrap.sh` 를 Lightsail user-data 용 sh 래퍼로 감싼다 |
 | `preflight.sh` | 배포 전 점검(기본) / 배포 후 점검(`--smoke`, API·어드민·메모리). 읽기 전용 |
+| `lightsail-create.sh` | Lightsail 키·인스턴스·고정 IP·방화벽 생성. 기본 미리 보기, `--apply` 로 실제 생성, 가격 불일치 시 멈춤 |
+| `lightsail-destroy.sh` | 되돌리기(고정 IP 분리·반납, 인스턴스·키 삭제). 기본 미리 보기, `--apply` 는 이름 입력 확인 |
+| `lightsail-lib.sh` | 위 두 스크립트의 공통 설정·함수(source 용) |
+| `tests/test-lightsail.sh`, `tests/fake-aws` | 가짜 `aws` 로 두 스크립트를 시험한다(AWS 호출 없음) |
 | `docker-compose-traefik.yml`, `traefik-config.yaml` | 새 서버용 Traefik(대시보드 127.0.0.1 한정, 로그 INFO). 라우팅은 각 앱 compose 의 라벨로 |
 | `supabase.env.example` | `supabase.env` 형식 |

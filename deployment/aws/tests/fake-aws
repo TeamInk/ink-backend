@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# 테스트용 가짜 aws. 실제 AWS 를 부르지 않는다. 상태는 $FAKE_AWS_STATE 폴더의 파일로 흉내 낸다.
+#   key       키 페어가 있으면 존재
+#   instance  인스턴스 정보 한 줄: "<state> <bundle> <blueprint> <az>"
+#   ip        고정 IP 정보 한 줄: "<address> <True|False> <attachedTo|None>"
+#   ports     열린 포트 줄들: "<from> <to> <proto>"
+#   calls.log 받은 호출 기록
+# 환경: FAKE_PRICE(기본 12.0), FAKE_DENY(이 작업 이름이면 AccessDenied)
+set -euo pipefail
+S="${FAKE_AWS_STATE:?}"
+echo "$*" >> "$S/calls.log"
+args=("$@")
+[ "${args[0]}" = "--region" ] && args=("${args[@]:2}")
+svc="${args[0]}" op="${args[1]}"
+nf() { echo "An error occurred (NotFoundException) when calling the $op operation: not found" >&2; exit 254; }
+[ "${FAKE_DENY:-}" = "$op" ] && { echo "An error occurred (AccessDeniedException) when calling the $op operation" >&2; exit 254; }
+arg() { local k="$1" i; for ((i = 0; i < ${#args[@]}; i++)); do [ "${args[$i]}" = "$k" ] && { echo "${args[$((i + 1))]}"; return; }; done; true; }
+q="$(arg --query)"
+case "$svc $op" in
+  "sts get-caller-identity") echo "123456789012" ;;
+  "lightsail get-regions") printf 'ap-northeast-2a\tap-northeast-2b\tap-northeast-2c\tap-northeast-2d\n' ;;
+  "lightsail get-bundles")
+    case "$q" in *"bundleId=='small_3_0'"*) printf 'small_3_0\t%s\t2.0\t2\t60\t3072\tTrue\n' "${FAKE_PRICE:-12.0}" ;;
+      *"ramSizeInGb"*) printf 'small_3_0\t%s\t1\n' "${FAKE_PRICE:-12.0}" ;; esac ;;
+  "lightsail get-blueprints")
+    case "$q" in *"blueprintId=='ubuntu_24_04'"*) printf 'ubuntu_24_04\t24.04 LTS\tTrue\n' ;; *) printf 'ubuntu_22_04\t22.04 LTS\n' ;; esac ;;
+  "lightsail get-key-pair") [ -f "$S/key" ] || nf; arg --key-pair-name ;;
+  "lightsail import-key-pair") [ -f "$S/key" ] && { echo "AlreadyExists" >&2; exit 254; }; touch "$S/key" ;;
+  "lightsail delete-key-pair") [ -f "$S/key" ] || nf; rm "$S/key" ;;
+  "lightsail get-instance") [ -f "$S/instance" ] || nf; tr ' ' '\t' < "$S/instance" ;;
+  "lightsail create-instances")
+    [ -f "$S/instance" ] && { echo "AlreadyExists" >&2; exit 254; }
+    ud="$(arg --user-data)"; head -1 "${ud#file://}" > "$S/userdata-head"
+    echo "pending $(arg --bundle-id) $(arg --blueprint-id) $(arg --availability-zone)" > "$S/instance"
+    printf '22 22 tcp\n80 80 tcp\n' > "$S/ports" ;;
+  "lightsail get-instance-state")
+    [ -f "$S/instance" ] || nf; sed -i 's/^pending /running /' "$S/instance"; awk '{print $1}' "$S/instance" ;;
+  "lightsail delete-instance")
+    [ -f "$S/instance" ] || nf; rm "$S/instance" "$S/ports"
+    [ -f "$S/ip" ] && awk '{print $1, "False", "None"}' "$S/ip" > "$S/ip.n" && mv "$S/ip.n" "$S/ip"; true ;;
+  "lightsail get-static-ip")
+    [ -f "$S/ip" ] || nf
+    case "$q" in staticIp.ipAddress) awk '{print $1}' "$S/ip" ;; *) tr ' ' '\t' < "$S/ip" ;; esac ;;
+  "lightsail allocate-static-ip") [ -f "$S/ip" ] && { echo "AlreadyExists" >&2; exit 254; }; echo "203.0.113.10 False None" > "$S/ip" ;;
+  "lightsail attach-static-ip") [ -f "$S/ip" ] || nf; [ -f "$S/instance" ] || nf; echo "$(awk '{print $1}' "$S/ip") True $(arg --instance-name)" > "$S/ip" ;;
+  "lightsail detach-static-ip") [ -f "$S/ip" ] || nf; echo "$(awk '{print $1}' "$S/ip") False None" > "$S/ip" ;;
+  "lightsail release-static-ip") [ -f "$S/ip" ] || nf; rm "$S/ip" ;;
+  "lightsail get-instance-port-states")
+    [ -f "$S/instance" ] || nf
+    if [ -n "$q" ]; then awk '{print $1"\t"$2"\t"$3}' "$S/ports"; else
+      echo '{"portStates":['; awk '{printf "%s{\"fromPort\":%s,\"toPort\":%s,\"protocol\":\"%s\",\"state\":\"open\"}", (NR>1?",":""), $1, $2, $3}' "$S/ports"; echo ']}'; fi ;;
+  "lightsail put-instance-public-ports")
+    [ -f "$S/instance" ] || nf; : > "$S/ports"
+    for ((i = 0; i < ${#args[@]}; i++)); do case "${args[$i]}" in fromPort=*)
+      IFS=, read -r f t p <<<"${args[$i]}"; echo "${f#*=} ${t#*=} ${p#*=}" >> "$S/ports" ;; esac; done ;;
+  *) echo "fake-aws: 모르는 호출: $*" >&2; exit 99 ;;
+esac
