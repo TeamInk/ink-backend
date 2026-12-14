@@ -96,14 +96,26 @@ bash ~/ink-aws/preflight.sh --smoke
 7. GitHub 저장소 설정 변경:
    - `SSH_HOST` → 고정 IP, `SSH_USERNAME` → `ubuntu`, `SSH_PORT` → 22
    - `vars.PATH_TO_REMOTE` → `/data/docker-images/ink`(bootstrap 기본값과 맞춤)
-   - 주의: 이 시크릿은 어드민·스케줄러·Traefik 워크플로도 같이 쓴다. API 만 옮기면 어드민 배포도 새 서버로 간다. 어드민을 홈서버에 두려면 API 워크플로만 다른 시크릿 이름(예: `SSH_HOST_API`)을 쓰도록 워크플로를 고쳐야 한다. → **사용자 결정 필요**
+   - 주의: 이 시크릿은 어드민·스케줄러·Traefik 워크플로도 같이 쓴다. 공용 `SSH_*` 를 바꾸면 그 배포도 전부 새 서버로 간다. → **사용자 결정 필요**
+   - **API 만 옮길 때(어드민·스케줄러는 홈서버 유지)**: 공용 `SSH_*` 와 `PATH_TO_REMOTE` 는 그대로 두고 API 전용 값을 추가한다.
+     API 워크플로(`test-and-deploy-api-dev.yaml`)는 아래 값이 있으면 그것을, 없으면 공용 값을 쓴다(2026-12-14 반영. 추가하지 않으면 지금과 동작이 같다).
+
+     | API 전용(추가) | 없을 때 쓰는 공용 값 | 새 서버 값 |
+     |---|---|---|
+     | secret `SSH_HOST_API` | `SSH_HOST` | 고정 IP |
+     | secret `SSH_PORT_API` | `SSH_PORT` | `22` |
+     | secret `SSH_USERNAME_API` | `SSH_USERNAME` | `ubuntu` |
+     | secret `SSH_PRIVATE_KEY_API` | `SSH_PRIVATE_KEY` | 생략 가능(같은 CI 키의 공개키를 새 서버 `authorized_keys` 에 넣었으면) |
+     | variable `PATH_TO_REMOTE_API` | `PATH_TO_REMOTE` | `/data/docker-images/ink` |
+
+     원복할 때는 `*_API` 값만 지우면 된다.
 8. 앱에서 로그인·글 작성·이미지 업로드를 한 번 해 본다.
 
 ## 6. 원복
 
 1. Route 53 A 레코드를 홈서버 공인 IP(58.236.41.91)로 되돌린다.
 2. 홈서버에서 API 재기동: `cd /data/docker-images/ink && docker compose -p ink-backend-api -f docker-compose-api-dev.yml up -d`
-3. GitHub `SSH_*` 시크릿을 되돌린다.
+3. GitHub `SSH_*` 시크릿을 되돌린다(API 전용 `*_API` 값을 썼다면 그 값만 지운다).
 DB 는 양쪽 모두 Supabase 라 데이터 손실은 없다.
 
 ## 7. 남은 위험
@@ -111,6 +123,27 @@ DB 는 양쪽 모두 Supabase 라 데이터 손실은 없다.
 - `logback-spring.xml` 의 `AwsLogsAppender`(CloudWatch, ERROR 만 전송)는 AWS 자격 증명이 없으면 전송하지 않는다. 지금 홈서버도 같은 상태로 보인다. EC2 에 IAM 역할을 붙이면 실제로 전송되기 시작한다(로그 그룹 `ink-log`).
 - Supabase Free 는 일주일가량 요청이 없으면 일시 정지된다. API 이전과 무관하지만, 테스트 앱이라 실제로 일어날 수 있다.
 - Lightsail 2GB 에 이미지(약 780MB)를 받으면 디스크 여유를 본다. `docker image prune` 을 주기적으로 해야 한다(CI 배포마다 새 태그가 쌓임).
+
+## 8. 로컬 리허설 결과 (2026-12-14, devpc)
+
+AWS 에 아무것도 만들지 않고, devpc 에서 "새 서버"를 흉내 낸 컨테이너로 2~4절 절차를 돌려 봤다.
+
+| 단계 | 방법 | 결과 |
+|---|---|---|
+| 이미지 빌드 | 브랜치 HEAD 를 `gradle:6.8.3-jdk11` 컨테이너에서 `:ink-core:test :ink-api:test :ink-api:bootJar` 실행 후 `ink-api/Dockerfile` 로 빌드 | 테스트 ink-core 103 / ink-api 132(3 skip) 모두 통과. jar 에 `postgresql-42.2.20.jar` 포함 → 새 서버에 ext-lib 우회가 필요 없다. 이미지 amd64, 약 780MB |
+| 서버 초기 구성 | 특권 `ubuntu:24.04` 컨테이너(내부 dockerd)에서 `bootstrap.sh` 두 번 실행 | 두 번 모두 성공(멱등). Docker 29 / Compose v5, `docker-compose` 호환 명령, `ink_default`, `acme.json`(600), 로그 로테이션 확인 |
+| 배포 전 점검 | `preflight.sh` | supabase.env 작성 전 `[FAIL]` 1건(의도대로), 작성 후 전부 `[OK]` |
+| Traefik 기동 | `docker-compose-traefik.yml` 그대로 | 80→443 리다이렉트(301), 대시보드 127.0.0.1 한정 |
+| API 기동 | CI 와 같게 `envsubst` 로 `deployment/docker-compose-api-dev.yml` 치환 후 `docker-compose -f ... --project-name ink-backend-api up -d --force-recreate` | 약 16초 후 `/api/test` 200, DB 커넥션 8개(풀 크기 그대로) |
+| 배포 후 점검 | `preflight.sh --smoke` | 통과(인증서 `[WARN]` 1건은 리허설이라 정상) |
+| 주요 API | JWT 를 만들어 GET 24개 호출 | 22개 200, 2개 404(테스트 데이터에 해당 답글이 없음). 응답 12~140ms |
+
+리허설과 실제의 차이(실제 서버에서 따로 확인할 것):
+
+- 스왑·sysctl·timedatectl·systemctl 은 호스트에 영향이 가지 않게 가짜 명령으로 바꿔 돌렸다. 실제 스왑 생성과 systemd 기동은 확인하지 않았다.
+- DB 는 Supabase 가 아니라 devpc 의 로컬 테스트 Postgres(`ink_pgtest_postgres`, 운영 데이터 사본)를 썼다. 운영 Supabase 커넥션 한도를 건드리지 않기 위해서다.
+- Let's Encrypt 발급은 하지 않았다(리허설용 Traefik 설정에서 `certificatesResolvers` 를 지웠다). 실제 발급은 DNS 전환 후 5절 3번에서 확인한다.
+- 2GB 메모리 환경은 흉내 내지 않았다(리허설 호스트 RAM 19GB).
 
 ## 파일
 

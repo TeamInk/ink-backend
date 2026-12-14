@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# ok/warn/bad 는 항상 0 을 돌려주므로 `A && ok || bad` 가 if-then-else 와 같게 동작한다.
+# shellcheck disable=SC2015
 # 새 서버 점검 스크립트. 서버에서 배포 사용자로 실행한다(읽기 전용, 아무것도 바꾸지 않는다).
 #
 #   bash preflight.sh            # 배포 전 점검: Docker, compose, 네트워크, supabase.env, Supabase 접속, 메모리
