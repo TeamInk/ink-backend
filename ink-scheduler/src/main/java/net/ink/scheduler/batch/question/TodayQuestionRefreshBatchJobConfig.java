@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.ink.core.member.entity.Member;
 import net.ink.core.member.repository.MemberRepository;
+import net.ink.core.question.repository.TodayQuestionRepository;
 import net.ink.core.question.service.TodayQuestionSelectionService;
 import org.springframework.batch.core.Job;
 import org.springframework.batch.core.Step;
@@ -28,6 +29,7 @@ public class TodayQuestionRefreshBatchJobConfig { // 00 am 실행
     private final StepBuilderFactory stepBuilderFactory;
     private final TodayQuestionSelectionService todayQuestionSelectionService;
     private final MemberRepository memberRepository;
+    private final TodayQuestionRepository todayQuestionRepository;
 
     @Bean
     public Job todayQuestionRefreshJob() {
@@ -59,6 +61,11 @@ public class TodayQuestionRefreshBatchJobConfig { // 00 am 실행
     @Bean
     public ItemProcessor<Member, Member> todayQuestionRefreshProcessor() {
         return member -> {
+            // today_question 행이 없는 회원은 reselect 에서 예외가 나 청크 전체(=작업 전체)가 실패하므로 건너뛴다
+            if (! todayQuestionRepository.existsById(member.getMemberId())) {
+                log.warn("today_question 이 없는 회원이라 건너뜀, memberId : {}", member.getMemberId());
+                return null;
+            }
             todayQuestionSelectionService.reselectTodayQuestion(member);
             return member;
         };

@@ -1,6 +1,7 @@
 package net.ink.scheduler.todayexpression.refresh.service;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import net.ink.core.core.component.NumberRandomizer;
 import net.ink.core.core.exception.InkException;
 import net.ink.core.todayexpression.entity.TodayUsefulExpression;
@@ -12,12 +13,14 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 import static net.ink.core.core.message.ErrorMessage.EXPRESSION_REFRESH_FAIL;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class TodayUsefulExpressionRefreshServiceImpl implements TodayUsefulExpressionRefreshService {
@@ -38,6 +41,7 @@ public class TodayUsefulExpressionRefreshServiceImpl implements TodayUsefulExpre
             todayUsefulExpressionRepository.save(todayUsefulExpression);
         }
         todayUsefulExpressionRepository.flush();
+        log.info("오늘의 표현 다시 고름 : {}", Arrays.toString(randomIds));
     }
 
     private long[] getRandomIds(int count) {
