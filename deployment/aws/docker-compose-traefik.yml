@@ -1,0 +1,26 @@
+# AWS 서버용 Traefik. 홈서버용 deployment/traefik.yml 과 다른 점:
+#   - 이미지 v2.11 고정(홈서버 운영 버전과 동일)
+#   - 대시보드(8082)는 127.0.0.1 에만 연다. 보려면 SSH 터널: ssh -L 8082:127.0.0.1:8082 <서버>
+#   - restart: always
+# 서버의 배포 디렉터리(REMOTE_DIR)에 traefik-config.yaml 과 함께 복사해 기동한다:
+#   docker compose -f docker-compose-traefik.yml --project-name traefik up -d
+services:
+  traefik:
+    networks:
+      - ink_default
+    image: traefik:v2.11
+    restart: always
+    command:
+      - "--configFile=/etc/traefik/traefik-config.yaml"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "127.0.0.1:8082:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - "./letsencrypt:/letsencrypt"
+      - "./traefik-config.yaml:/etc/traefik/traefik-config.yaml:ro"
+
+networks:
+  ink_default:
+    external: true

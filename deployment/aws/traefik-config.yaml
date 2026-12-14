@@ -1,0 +1,32 @@
+# AWS 서버용 Traefik 정적 설정. 홈서버용 deployment/traefik-config.yaml 에서
+# 로그 수준(DEBUG → INFO)과 불필요한 noop 라우터(192.168.0.1 사설 IP)를 정리했다.
+log:
+  level: INFO
+
+api:
+  insecure: true   # 포트는 compose 에서 127.0.0.1 에만 열린다
+
+providers:
+  docker:
+    exposedByDefault: false
+    network: ink_default
+
+entryPoints:
+  web:
+    address: ":80"
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+          permanent: true
+  websecure:
+    address: ":443"
+
+certificatesResolvers:
+  myresolver:
+    acme:
+      email: "naruhodo627@gmail.com"
+      storage: "/letsencrypt/acme.json"
+      httpChallenge:
+        entryPoint: web
