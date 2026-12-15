@@ -1,5 +1,7 @@
 package net.ink.api.reply.web;
 
+import net.ink.core.reply.entity.Reply;
+import java.util.List;
 import net.ink.api.annotation.WithMockInkUser;
 import net.ink.api.web.AbstractControllerTest;
 import net.ink.core.reply.service.ReplyReportFilterService;
@@ -22,9 +24,9 @@ public class ReplyControllerFilterByReportTest extends AbstractControllerTest {
     @Test
     @WithMockInkUser
     public void 답변_인기순_조회_신고_필터_테스트() throws Exception {
-        when(replyReportFilterService.isReplyHideByReporter(any(), any()))
-                .thenReturn(false)
-                .thenReturn(true);
+        // 첫 번째 답변만 통과, 나머지는 신고로 숨김 처리된 상황
+        when(replyReportFilterService.filterVisibleToReporter(any(), any()))
+                .thenAnswer(invocation -> invocation.<List<Reply>>getArgument(0).subList(0, 1));
 
         int page = 0;
         int size = 2;

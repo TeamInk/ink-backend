@@ -47,8 +47,8 @@ public class ReplyController {
     @GetMapping
     public ResponseEntity<ApiPageResult<ReplyDto.ReadOnly>> get(ApiPageRequest pageRequest,
                                                                 @CurrentUser Member member){
-        List<ReplyDto.ReadOnly> filteredReplies = replyPaginationService.findReplies(pageRequest).stream()
-                .filter(reply -> !replyReportFilterService.isReplyHideByReporter(reply, member))
+        List<ReplyDto.ReadOnly> filteredReplies = replyReportFilterService
+                .filterVisibleToReporter(replyPaginationService.findReplies(pageRequest).getContent(), member).stream()
                 .map(reply -> replyMapper.toDto(reply, member))
                 .collect(Collectors.toList());
 

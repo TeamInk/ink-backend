@@ -1,5 +1,8 @@
 package net.ink.core.reply.service;
 
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import java.util.Arrays;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -71,5 +74,37 @@ class ReplyReportFilterServiceTest {
         when(replyReportRepository.findByReply(reply)).thenReturn(Collections.emptyList());
 
         assertFalse(replyReportFilterService.isReplyHideByReporter(reply, reporter));
+    }
+
+    @Test
+    @DisplayName("목록 필터: 신고로 숨긴 답변만 제외한다")
+    void shouldFilterOutRepliesHiddenByReplyReport() {
+        Reply hidden = Reply.builder().replyId(10L).author(Member.builder().memberId(100L).build()).build();
+        Reply shown = Reply.builder().replyId(11L).author(Member.builder().memberId(101L).build()).build();
+        when(memberReportRepository.findHiddenTargetIds(reporter.getMemberId())).thenReturn(Collections.emptyList());
+        when(replyReportRepository.findHiddenReplyIds(reporter.getMemberId(), Arrays.asList(10L, 11L)))
+                .thenReturn(Collections.singletonList(10L));
+
+        assertEquals(Collections.singletonList(shown),
+                replyReportFilterService.filterVisibleToReporter(Arrays.asList(hidden, shown), reporter));
+    }
+
+    @Test
+    @DisplayName("목록 필터: 신고로 숨긴 회원의 답변을 제외한다")
+    void shouldFilterOutRepliesOfHiddenAuthor() {
+        Reply hidden = Reply.builder().replyId(10L).author(Member.builder().memberId(100L).build()).build();
+        Reply shown = Reply.builder().replyId(11L).author(Member.builder().memberId(101L).build()).build();
+        when(memberReportRepository.findHiddenTargetIds(reporter.getMemberId())).thenReturn(Collections.singletonList(100L));
+        when(replyReportRepository.findHiddenReplyIds(any(), any())).thenReturn(Collections.emptyList());
+
+        assertEquals(Collections.singletonList(shown),
+                replyReportFilterService.filterVisibleToReporter(Arrays.asList(hidden, shown), reporter));
+    }
+
+    @Test
+    @DisplayName("목록 필터: 빈 목록은 조회 없이 그대로 반환한다")
+    void shouldReturnEmptyListWithoutQuery() {
+        assertTrue(replyReportFilterService.filterVisibleToReporter(Collections.emptyList(), reporter).isEmpty());
+        verifyNoInteractions(memberReportRepository, replyReportRepository);
     }
 }
