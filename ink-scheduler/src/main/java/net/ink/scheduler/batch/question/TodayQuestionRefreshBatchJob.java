@@ -38,6 +38,13 @@ public class TodayQuestionRefreshBatchJob {
             JobExecution jobExecution = jobLauncher.run(todayQuestionRefreshJob, jobParameters);
             log.info("job : {} executed, runDate : {}, status : {}",
                     todayQuestionRefreshJob.getName(), runDate, jobExecution.getStatus());
+            jobExecution.getStepExecutions().forEach(step -> {
+                if (step.getSkipCount() > 0) {
+                    log.warn("job : {} runDate : {} step : {} 에서 건너뛴 회원이 있음, read : {}, write : {}, filter : {}, skip : {}",
+                            todayQuestionRefreshJob.getName(), runDate, step.getStepName(), step.getReadCount(),
+                            step.getWriteCount(), step.getFilterCount(), step.getSkipCount());
+                }
+            });
         } catch (JobInstanceAlreadyCompleteException e) {
             log.info("job : {} already completed for runDate : {}, skipped", todayQuestionRefreshJob.getName(), runDate);
         } catch (Exception e) {
