@@ -25,7 +25,8 @@ Spring Batch 기록상 2022-07 이후 멈춰 있던 동작이 다시 시작되�
 
 1. PR #66 이 `main` 에 병합되어 api/admin 이 저장소 설정(`supabase.env`)으로 정상 배포된 상태.
    - 참고: PR #66 병합 때 `ink-core/**` 변경 때문에 스케줄러 워크플로도 돈다. 그때 배포되는 것은 **예전 스케줄러(MySQL, 잡 실패 상태 그대로)** 다. 영향 없음.
-2. 이 브랜치에 갱신된 `main` 을 병합하고 새 PR 을 연다(충돌 예상 없음, 6절 참고).
+   - 2026-12-15 확인: PR #66 은 merge commit `6b626b5` 로 병합됐고, api/admin/scheduler 가 모두 `6b626b5` 이미지로 다시 떴다(api/admin 은 Supabase, scheduler 는 MySQL 그대로).
+2. 이 브랜치에 갱신된 `main` 을 병합하고 새 PR 을 연다(2026-12-15 병합 완료, 충돌 없음, 6절 참고).
 3. 서버 `/data/docker-images/ink/supabase.env` 가 있어야 한다(api/admin 이 이미 쓰는 파일. 스케줄러 compose 도 같은 폴더에 있다).
 
 ## 3. 순서
@@ -126,7 +127,7 @@ MySQL 로 되돌리기:
 
 1. 백업한 compose 로 복구: `cp docker-compose-scheduler-dev.yml.bak-mysql docker-compose-scheduler-dev.yml`
 2. `docker compose -f docker-compose-scheduler-dev.yml --project-name ink-backend-scheduler up -d --force-recreate`
-   → 예전 이미지(`a388005`), MySQL(`ink_mysql`) 연결, 잡은 예전처럼 실행되지 않는 상태로 돌아간다.
+   → 예전 이미지(백업 시점의 태그. PR #66 배포 뒤라면 `6b626b5`), MySQL(`ink_mysql`) 연결, 잡은 예전처럼 실행되지 않는 상태로 돌아간다.
 3. 저장소도 되돌릴 때는 스케줄러 PR 의 병합 커밋을 `git revert` 한다(병합하면 워크플로가 다시 배포하므로 1~2 대신 이것만 해도 된다).
    - 주의: revert 하지 않고 새 코드를 MySQL 에 붙이면(=compose 의 `env_file` 만 뺀 경우) 새 코드는 MySQL 의 `QRTZ_*` 를 더 이상 지우지 않고 `InkScheduler` 이름으로 새 행을 쓴다. 이 조합은 로컬에서 실행해 보지 않았다.
 4. Supabase 의 `qrtz_*`/`batch_*` 는 남겨 둬도 무해하다. 지우려면 스케줄러가 Supabase 에 붙어 있지 않을 때 `99-drop-quartz-batch-tables.sql` 을 실행한다.
@@ -154,6 +155,8 @@ MySQL 로 되돌리기:
 | `feature/aws-api-migration-prep` 과 이 브랜치를 병합 | 충돌 없음 (스케줄러 쪽 파일이 겹치지 않음) |
 
 PR #66 에 이 시점 뒤로 커밋이 더 붙으면 다시 확인해야 한다.
+
+실제 결과(2026-12-15): PR #66 은 merge commit(`6b626b5`, 부모 `a388005`·`96eaf13`)으로 병합됐다. `origin/main` 을 이 브랜치에 `git merge` 했고 충돌 없이 병합 전과 파일 내용이 같았다. 병합 뒤 ink-core 103개, ink-scheduler 10개 테스트 통과.
 
 ## 7. 참고: `instanceId = AUTO` 와 호스트 이름
 
