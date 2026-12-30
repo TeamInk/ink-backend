@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<dataset>
+    <member_block block_id="1" blocker_id="1" target_id="2" reg_date="2022-10-01 10:00:00"/>
+    <member_block block_id="2" blocker_id="1" target_id="3" reg_date="2022-10-02 10:00:00"/>
+    <member_block block_id="3" blocker_id="2" target_id="1" reg_date="2022-10-03 10:00:00"/>
+</dataset>

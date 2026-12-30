@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.1.xsd">
+
+    <changeSet id="20261230-1" author="hkpark">
+        <createTable tableName="member_block">
+            <column name="block_id" type="bigint" remarks="PK" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="blocker_id" type="bigint" remarks="차단한 회원 ID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="target_id" type="bigint" remarks="차단당한 회원 ID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="reg_date" type="datetime" remarks="차단 날짜">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="20261230-2" author="hkpark">
+        <addUniqueConstraint constraintName="UK_member_block_blocker_target"
+                             tableName="member_block"
+                             columnNames="blocker_id, target_id"/>
+    </changeSet>
+
+    <changeSet id="20261230-3" author="hkpark">
+        <addForeignKeyConstraint constraintName="FK_member_TO_member_block_1"
+                                 baseTableName="member_block"
+                                 baseColumnNames="blocker_id"
+                                 referencedTableName="member"
+                                 referencedColumnNames="member_id"/>
+    </changeSet>
+
+    <changeSet id="20261230-4" author="hkpark">
+        <addForeignKeyConstraint constraintName="FK_member_TO_member_block_2"
+                                 baseTableName="member_block"
+                                 baseColumnNames="target_id"
+                                 referencedTableName="member"
+                                 referencedColumnNames="member_id"/>
+    </changeSet>
+</databaseChangeLog>
