@@ -13,6 +13,7 @@ public class ErrorMessage {
     public static String DUPLICATED_EMAIL = "이미 사용 중인 이메일입니다.";
     public static String INVALID_IDENTIFIER = "올바르지 않은 식별자입니다.";
     public static String ALREADY_ANSWERED_MEMBER = "이미 오늘 답변한 사용자입니다.";
+    public static String CANNOT_BLOCK_SELF = "자기 자신을 차단할 수 없습니다.";
 
     // Question
     public static String NOT_EXIST_QUESTION = "존재하지 않는 질문입니다.";

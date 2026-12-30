@@ -18,6 +18,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import net.ink.core.common.EntityCreator;
 import net.ink.core.member.entity.Member;
+import net.ink.core.member.repository.MemberBlockRepository;
 import net.ink.core.member.repository.MemberReportRepository;
 import net.ink.core.reply.entity.Reply;
 import net.ink.core.reply.entity.ReplyReport;
@@ -31,6 +32,9 @@ class ReplyReportFilterServiceTest {
 
     @Mock
     private MemberReportRepository memberReportRepository;
+
+    @Mock
+    private MemberBlockRepository memberBlockRepository;
 
     @InjectMocks
     private ReplyReportFilterService replyReportFilterService;
@@ -95,6 +99,19 @@ class ReplyReportFilterServiceTest {
         Reply hidden = Reply.builder().replyId(10L).author(Member.builder().memberId(100L).build()).build();
         Reply shown = Reply.builder().replyId(11L).author(Member.builder().memberId(101L).build()).build();
         when(memberReportRepository.findHiddenTargetIds(reporter.getMemberId())).thenReturn(Collections.singletonList(100L));
+        when(replyReportRepository.findHiddenReplyIds(any(), any())).thenReturn(Collections.emptyList());
+
+        assertEquals(Collections.singletonList(shown),
+                replyReportFilterService.filterVisibleToReporter(Arrays.asList(hidden, shown), reporter));
+    }
+
+    @Test
+    @DisplayName("목록 필터: 차단한 회원의 답변을 제외한다")
+    void shouldFilterOutRepliesOfBlockedAuthor() {
+        Reply hidden = Reply.builder().replyId(10L).author(Member.builder().memberId(100L).build()).build();
+        Reply shown = Reply.builder().replyId(11L).author(Member.builder().memberId(101L).build()).build();
+        when(memberReportRepository.findHiddenTargetIds(reporter.getMemberId())).thenReturn(Collections.emptyList());
+        when(memberBlockRepository.findBlockedTargetIds(reporter.getMemberId())).thenReturn(Collections.singletonList(100L));
         when(replyReportRepository.findHiddenReplyIds(any(), any())).thenReturn(Collections.emptyList());
 
         assertEquals(Collections.singletonList(shown),
